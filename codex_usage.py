@@ -9,6 +9,7 @@ Exit codes: 0 usage found, 2 no recent log contains rate limit data.
 """
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -38,8 +39,16 @@ def newest_logs(root, limit):
     return [path for _mtime, path in sorted(found, reverse=True)[:limit]]
 
 
+def finite_number(value):
+    """Return value if it is a finite int/float (not bool), else None."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return value
+    return None
+
+
 def last_rate_limits(raw):
-    """Return rate_limits from the last complete token_count event with a usable window, or None."""
+    """Return rate_limits from the last complete token_count event of the plan bucket
+    (no limit_id, or limit_id "codex") with at least one numeric used_percent, or None."""
     for line in reversed(raw.splitlines()):
         if b'"rate_limits"' not in line:
             continue
@@ -50,7 +59,10 @@ def last_rate_limits(raw):
         if not isinstance(payload, dict) or payload.get("type") != "token_count":
             continue
         data = payload.get("rate_limits")
-        if isinstance(data, dict) and any(isinstance(data.get(k), dict) for k in ("primary", "secondary")):
+        if not isinstance(data, dict) or data.get("limit_id") not in (None, "codex"):
+            continue
+        if any(isinstance(data.get(k), dict) and finite_number(data[k].get("used_percent")) is not None
+               for k in ("primary", "secondary")):
             return data
     return None
 
@@ -59,16 +71,16 @@ def window(data):
     """Normalize one limit window (primary = short window, secondary = weekly)."""
     if not isinstance(data, dict):
         return None
-    resets_at = data.get("resets_at")
+    resets_at = finite_number(data.get("resets_at"))
     resets_at_utc = None
-    if isinstance(resets_at, (int, float)) and not isinstance(resets_at, bool):
+    if resets_at is not None:
         try:
             resets_at_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(resets_at))
         except (OverflowError, OSError, ValueError):
             pass
     return {
-        "used_percent": data.get("used_percent"),
-        "window_minutes": data.get("window_minutes"),
+        "used_percent": finite_number(data.get("used_percent")),
+        "window_minutes": finite_number(data.get("window_minutes")),
         "resets_at_utc": resets_at_utc,
     }
 
@@ -88,6 +100,7 @@ def read_usage(root, limit=20):
         return {
             "source": path,
             "log_age_minutes": int((time.time() - mtime) / 60),
+            "limit_id": data.get("limit_id"),
             "primary": window(data.get("primary")),
             "secondary": window(data.get("secondary")),
             "credits_balance": credits.get("balance") if isinstance(credits, dict) else None,
@@ -109,7 +122,7 @@ def main(argv=None):
     if usage is None:
         print(json.dumps({"error": "no rate_limits found", "sessions_dir": args.sessions_dir}))
         return 2
-    print(json.dumps(usage))
+    print(json.dumps(usage, allow_nan=False))
     return 0
 
 

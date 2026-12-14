@@ -26,13 +26,14 @@ Example output (formatted here for reading; the script prints one line):
 {
   "source": "~/.codex/sessions/2026/01/15/rollout-2026-01-15T09-00-00-example.jsonl",
   "log_age_minutes": 3,
+  "limit_id": null,
   "primary":   {"used_percent": 42.5, "window_minutes": 300,   "resets_at_utc": "2026-01-15T12:00:00Z"},
   "secondary": {"used_percent": 17.0, "window_minutes": 10080, "resets_at_utc": "2026-01-21T08:00:00Z"},
   "credits_balance": "0"
 }
 ```
 
-`primary` is the short window (usually 5 hours, 300 minutes). `secondary` is the weekly window (10080 minutes). A field is `null` when the log does not contain it.
+`primary` is the short window (usually 5 hours, 300 minutes). `secondary` is the weekly window (10080 minutes). A field is `null` when the log does not contain it. `limit_id` names the limit bucket the values come from: `null` or `"codex"` is the plan-wide bucket; model-specific buckets are ignored.
 
 ## Options
 
@@ -69,7 +70,7 @@ python3 codex_usage.py | jq -e '.secondary.used_percent > 80' >/dev/null && echo
 
 While you use the Codex CLI, it records `token_count` events in rollout files under `~/.codex/sessions/YYYY/MM/DD/`. When the server reports plan usage, the event can carry a `rate_limits` snapshot. Which fields it contains (one or both windows, credits) depends on your plan and Codex version, so any field may be `null`.
 
-`codex-usage` sorts the log files by modification time, newest first, and in each file looks for the last complete `token_count` line whose `rate_limits` has at least one window. Partly written lines, other event types and empty snapshots are skipped. Unreadable files are skipped too.
+`codex-usage` sorts the log files by modification time, newest first, and in each file looks for the last complete `token_count` line whose `rate_limits` belongs to the plan bucket and has at least one window with a numeric `used_percent`. Partly written lines, other event types, model-specific buckets and empty snapshots are skipped. Unreadable files are skipped too.
 
 `log_age_minutes` is the age of the chosen file's last modification, not the exact time of the snapshot. The values are saved copies from an earlier Codex request, not a live query.
 
@@ -85,7 +86,7 @@ No. It only reads files the Codex CLI has already written on your machine.
 
 ### Why does it say "no rate_limits found"?
 
-Either the sessions folder is wrong, or no recent session has received rate limit data yet. Run one Codex request, or point the tool at the right folder with `--sessions-dir` or `CODEX_SESSIONS_DIR`. If you have many sessions without limit data, raise `--limit`.
+Either the sessions folder is wrong, or no recent session has received rate limit data yet. Run one Codex request, or point the tool at the right folder with `--sessions-dir` or `CODEX_SESSIONS_DIR`. If you have many sessions without limit data, raise `--limit`. Only uncompressed `.jsonl` files are searched; compressed `.jsonl.zst` rollouts are skipped, even if they hold a newer snapshot.
 
 ### What do primary and secondary mean?
 

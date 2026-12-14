@@ -23,6 +23,7 @@ class CodexUsageTest(unittest.TestCase):
                                           "resets_at_utc": "2026-01-15T12:00:00Z"})
         self.assertEqual(out["secondary"]["used_percent"], 17.0)
         self.assertEqual(out["credits_balance"], "0")
+        self.assertIsNone(out["limit_id"])
 
     def test_env_variable_sets_directory(self):
         code, out = run(env=dict(os.environ, CODEX_SESSIONS_DIR=FIXTURE))
