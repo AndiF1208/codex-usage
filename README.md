@@ -1,5 +1,7 @@
 # codex-usage
 
+[![CI](https://github.com/AndiF1208/codex-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/AndiF1208/codex-usage/actions/workflows/ci.yml)
+
 **Check how much of your OpenAI Codex CLI plan limit you have used, from the terminal, without an API key.** `codex-usage` reads the rate limit data that the Codex CLI already writes to its local session logs and prints it as one line of JSON: used percent for the 5-hour window and the weekly window, when each window resets, and your credits balance.
 
 - Offline: reads local files only, no network calls, no login, no API key
