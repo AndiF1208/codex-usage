@@ -41,7 +41,9 @@ def newest_logs(root, limit):
 
 def finite_number(value):
     """Return value if it is a finite int/float (not bool), else None."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int) or (isinstance(value, float) and math.isfinite(value)):
         return value
     return None
 
@@ -97,13 +99,16 @@ def read_usage(root, limit=20):
         if data is None:
             continue
         credits = data.get("credits")
+        balance = credits.get("balance") if isinstance(credits, dict) else None
+        if not isinstance(balance, str):
+            balance = finite_number(balance)
         return {
             "source": path,
             "log_age_minutes": int((time.time() - mtime) / 60),
             "limit_id": data.get("limit_id"),
             "primary": window(data.get("primary")),
             "secondary": window(data.get("secondary")),
-            "credits_balance": credits.get("balance") if isinstance(credits, dict) else None,
+            "credits_balance": balance,
         }
     return None
 
