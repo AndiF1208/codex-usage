@@ -69,9 +69,9 @@ def snapshot_time(value):
     return instant, (fraction or "").rstrip("0")
 
 
-def rate_limit_snapshots(raw):
-    """Yield the time and data of each complete plan-bucket snapshot, last line first."""
-    for line in reversed(raw.splitlines()):
+def rate_limit_snapshots(lines):
+    """Yield the time and data of each complete plan-bucket snapshot."""
+    for line in lines:
         if b'"rate_limits"' not in line:
             continue
         try:
@@ -111,15 +111,17 @@ def read_usage(root, limit=20):
     """Return the newest usage snapshot from the selected logs, or None."""
     latest = None
     for path in newest_logs(root, limit):
+        newest = None
         try:
             with open(path, "rb") as fh:
-                snapshots = rate_limit_snapshots(fh.read())
+                for timestamp, data in rate_limit_snapshots(fh):
+                    if newest is None or timestamp >= newest[0]:  # the last line wins a tie
+                        newest = timestamp, data
             mtime = os.path.getmtime(path)
         except OSError:
             continue
-        for timestamp, data in snapshots:
-            if latest is None or timestamp > latest[0]:
-                latest = timestamp, data, path, mtime
+        if newest and (latest is None or newest[0] > latest[0]):
+            latest = newest + (path, mtime)
     if latest is None:
         return None
     _, data, path, mtime = latest

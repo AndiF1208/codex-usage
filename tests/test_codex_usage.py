@@ -82,6 +82,14 @@ class CodexUsageTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out["primary"]["used_percent"], 95)
 
+    def test_last_line_wins_for_tied_and_undated_records(self):
+        for timestamp in ("2026-01-15T09:00:00Z", ""):
+            with self.subTest(timestamp=timestamp), tempfile.TemporaryDirectory() as root:
+                write_log(Path(root) / "example.jsonl", snapshot(10, timestamp), snapshot(95, timestamp))
+                code, out = run("--sessions-dir", root)
+                self.assertEqual(code, 0)
+                self.assertEqual(out["primary"]["used_percent"], 95)
+
     def test_huge_reset_keeps_usage(self):
         with tempfile.TemporaryDirectory() as root:
             event = snapshot(42)
