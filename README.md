@@ -4,6 +4,8 @@
 
 **Check how much of your OpenAI Codex CLI plan limit you have used, from the terminal, without an API key.** `codex-usage` reads the rate limit data that the Codex CLI already writes to its local session logs and prints it as one line of JSON: used percent for the 5-hour window and the weekly window, when each window resets, and your credits balance.
 
+This is an independent project and is not affiliated with OpenAI.
+
 - Offline: reads local files only, no network calls, no login, no API key
 - One file, Python 3.8+ standard library, no dependencies
 - Script-friendly JSON output and exit codes for status bars, cron jobs and CI
@@ -26,7 +28,7 @@ Example output (formatted here for reading; the script prints one line):
 
 ```json
 {
-  "source": "~/.codex/sessions/2026/01/15/rollout-2026-01-15T09-00-00-example.jsonl",
+  "source": "/home/example/.codex/sessions/2026/01/15/rollout-2026-01-15T09-00-00-example.jsonl",
   "log_age_minutes": 3,
   "limit_id": null,
   "primary":   {"used_percent": 42.5, "window_minutes": 300,   "resets_at_utc": "2026-01-15T12:00:00Z"},
@@ -37,12 +39,14 @@ Example output (formatted here for reading; the script prints one line):
 
 `primary` is the short window (usually 5 hours, 300 minutes). `secondary` is the weekly window (10080 minutes). A field is `null` when the log does not contain it. `limit_id` names the limit bucket the values come from: `null` or `"codex"` is the plan-wide bucket; model-specific buckets are ignored.
 
+With the default sessions folder, `source` includes the full home directory path, which may contain your local username. Redact the path before sharing output.
+
 ## Options
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--sessions-dir DIR` | see below | Folder with Codex session logs (`*.jsonl`, searched recursively) |
-| `--limit N` | `20` | How many of the newest log files to search |
+| `--limit N` | `20` | How many of the newest log files to search (at least 1) |
 | `--version` | | Print the version |
 
 The sessions folder is chosen in this order:
@@ -52,7 +56,9 @@ The sessions folder is chosen in this order:
 3. `$CODEX_HOME/sessions` if `CODEX_HOME` is set
 4. `~/.codex/sessions` (the Codex CLI default)
 
-Exit codes: `0` usage found, `2` no recent log contains rate limit data (the JSON then has an `error` field).
+- Exit `0` means usage was found.
+- Exit `2` with a JSON object containing an `error` field on stdout means no searched log contained rate limit data.
+- Exit `2` with a usage error on stderr and empty stdout means the command-line arguments were invalid.
 
 ## Use it in scripts
 
@@ -72,7 +78,7 @@ python3 codex_usage.py | jq -e '.secondary.used_percent > 80' >/dev/null && echo
 
 While you use the Codex CLI, it records `token_count` events in rollout files under `~/.codex/sessions/YYYY/MM/DD/`. When the server reports plan usage, the event can carry a `rate_limits` snapshot. Which fields it contains (one or both windows, credits) depends on your plan and Codex version, so any field may be `null`.
 
-`codex-usage` sorts the log files by modification time, newest first, and in each file looks for the last complete `token_count` line whose `rate_limits` belongs to the plan bucket and has at least one window with a numeric `used_percent`. Partly written lines, other event types, model-specific buckets and empty snapshots are skipped. Unreadable files are skipped too.
+`codex-usage` uses modification time to select up to `--limit` log files. It looks for complete `token_count` snapshots from the plan bucket with at least one numeric `used_percent` and returns the one with the latest event timestamp. For tied timestamps, or when no snapshot has a usable timestamp, it uses the search order and takes the last matching line in the first eligible file. Unreadable and non-regular files, malformed lines, other event types, model-specific buckets and empty snapshots are skipped.
 
 `log_age_minutes` is the age of the chosen file's last modification, not the exact time of the snapshot. The values are saved copies from an earlier Codex request, not a live query.
 
@@ -80,7 +86,7 @@ While you use the Codex CLI, it records `token_count` events in rollout files un
 
 ### How do I check my Codex CLI usage limit?
 
-Run `python3 codex_usage.py`. It prints the used percent of your 5-hour and weekly Codex limits and when they reset, as saved in your latest session log. For a fresh value from the server, use `/status` inside an interactive Codex session; this tool is for reading the last saved value from scripts, without starting Codex.
+Run `python3 codex_usage.py`. It prints the used percent of your 5-hour and weekly Codex limits and when they reset, from the newest snapshot in the searched logs. For a fresh value from the server, use `/status` inside an interactive Codex session; this tool is for reading the last saved value from scripts, without starting Codex.
 
 ### Does it need an OpenAI API key or internet access?
 
@@ -112,10 +118,8 @@ No. It opens the log files read-only and prints to standard output.
 python3 -m unittest discover -s tests
 ```
 
-The tests use a synthetic log in `tests/fixtures/`.
+The tests use synthetic logs, including a fixture in `tests/fixtures/`.
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-This is an independent project and is not affiliated with OpenAI.

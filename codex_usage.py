@@ -5,16 +5,18 @@ The Codex CLI writes a "rate_limits" object into its session rollout files
 (JSONL). This script finds the newest one and prints it as a single JSON line.
 No network access, no API key, standard library only.
 
-Exit codes: 0 usage found, 2 no recent log contains rate limit data.
+Exit codes: 0 usage found, 2 no rate limit data or invalid arguments.
 """
 import argparse
 import json
 import math
 import os
+import re
 import sys
 import time
+from datetime import datetime
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 
 def default_sessions_dir():
@@ -32,6 +34,8 @@ def newest_logs(root, limit):
         for name in files:
             if name.endswith(".jsonl"):
                 path = os.path.join(base, name)
+                if not os.path.isfile(path):
+                    continue
                 try:
                     found.append((os.path.getmtime(path), path))
                 except OSError:
@@ -48,15 +52,32 @@ def finite_number(value):
     return None
 
 
-def last_rate_limits(raw):
-    """Return rate_limits from the last complete token_count event of the plan bucket
-    (no limit_id, or limit_id "codex") with at least one numeric used_percent, or None."""
+def snapshot_time(value):
+    """Return a sortable timestamp, with undated records sorting first."""
+    if not isinstance(value, str):
+        return ()
+    match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.([0-9]+))?(Z|[+-]\d\d:\d\d)?",
+                         value, re.ASCII)
+    if match is None:
+        return ()
+    seconds, fraction, offset = match.groups()
+    try:
+        instant = datetime.fromisoformat(seconds + (offset if offset not in (None, "Z") else "+00:00"))
+    except ValueError:
+        return ()
+    # Keep subsecond digits separate to retain precision on Python 3.8.
+    return instant, (fraction or "").rstrip("0")
+
+
+def rate_limit_snapshots(raw):
+    """Yield the time and data of each complete plan-bucket snapshot, last line first."""
     for line in reversed(raw.splitlines()):
         if b'"rate_limits"' not in line:
             continue
         try:
-            payload = json.loads(line).get("payload")
-        except (ValueError, AttributeError):
+            event = json.loads(line)
+            payload = event.get("payload")
+        except (ValueError, AttributeError, RecursionError):
             continue
         if not isinstance(payload, dict) or payload.get("type") != "token_count":
             continue
@@ -65,8 +86,7 @@ def last_rate_limits(raw):
             continue
         if any(isinstance(data.get(k), dict) and finite_number(data[k].get("used_percent")) is not None
                for k in ("primary", "secondary")):
-            return data
-    return None
+            yield snapshot_time(event.get("timestamp")), data
 
 
 def window(data):
@@ -88,29 +108,33 @@ def window(data):
 
 
 def read_usage(root, limit=20):
-    """Return the usage summary from the newest log that has rate limits, or None."""
+    """Return the newest usage snapshot from the selected logs, or None."""
+    latest = None
     for path in newest_logs(root, limit):
         try:
             with open(path, "rb") as fh:
-                data = last_rate_limits(fh.read())
+                snapshots = rate_limit_snapshots(fh.read())
             mtime = os.path.getmtime(path)
         except OSError:
             continue
-        if data is None:
-            continue
-        credits = data.get("credits")
-        balance = credits.get("balance") if isinstance(credits, dict) else None
-        if not isinstance(balance, str):
-            balance = finite_number(balance)
-        return {
-            "source": path,
-            "log_age_minutes": int((time.time() - mtime) / 60),
-            "limit_id": data.get("limit_id"),
-            "primary": window(data.get("primary")),
-            "secondary": window(data.get("secondary")),
-            "credits_balance": balance,
-        }
-    return None
+        for timestamp, data in snapshots:
+            if latest is None or timestamp > latest[0]:
+                latest = timestamp, data, path, mtime
+    if latest is None:
+        return None
+    _, data, path, mtime = latest
+    credits = data.get("credits")
+    balance = credits.get("balance") if isinstance(credits, dict) else None
+    if not isinstance(balance, str):
+        balance = finite_number(balance)
+    return {
+        "source": path,
+        "log_age_minutes": int((time.time() - mtime) / 60),
+        "limit_id": data.get("limit_id"),
+        "primary": window(data.get("primary")),
+        "secondary": window(data.get("secondary")),
+        "credits_balance": balance,
+    }
 
 
 def main(argv=None):
@@ -122,6 +146,8 @@ def main(argv=None):
                         help="how many of the newest log files to search (default: 20)")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
+    if args.limit < 1:
+        parser.error("--limit must be at least 1")
 
     usage = read_usage(args.sessions_dir, args.limit)
     if usage is None:
