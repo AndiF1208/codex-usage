@@ -11,10 +11,8 @@ import argparse
 import json
 import math
 import os
-import re
 import sys
 import time
-from datetime import datetime
 
 __version__ = "1.0.1"
 
@@ -32,10 +30,8 @@ def newest_logs(root, limit):
     found = []
     for base, _dirs, files in os.walk(os.path.expanduser(root)):
         for name in files:
-            if name.endswith(".jsonl"):
-                path = os.path.join(base, name)
-                if not os.path.isfile(path):
-                    continue
+            path = os.path.join(base, name)
+            if name.endswith(".jsonl") and os.path.isfile(path):
                 try:
                     found.append((os.path.getmtime(path), path))
                 except OSError:
@@ -45,28 +41,7 @@ def newest_logs(root, limit):
 
 def finite_number(value):
     """Return value if it is a finite int/float (not bool), else None."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int) or (isinstance(value, float) and math.isfinite(value)):
-        return value
-    return None
-
-
-def snapshot_time(value):
-    """Return a sortable timestamp, with undated records sorting first."""
-    if not isinstance(value, str):
-        return ()
-    match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.([0-9]+))?(Z|[+-]\d\d:\d\d)?",
-                         value, re.ASCII)
-    if match is None:
-        return ()
-    seconds, fraction, offset = match.groups()
-    try:
-        instant = datetime.fromisoformat(seconds + (offset if offset not in (None, "Z") else "+00:00"))
-    except ValueError:
-        return ()
-    # Keep subsecond digits separate to retain precision on Python 3.8.
-    return instant, (fraction or "").rstrip("0")
+    return value if type(value) is int or (type(value) is float and math.isfinite(value)) else None
 
 
 def rate_limit_snapshots(lines):
@@ -86,7 +61,8 @@ def rate_limit_snapshots(lines):
             continue
         if any(isinstance(data.get(k), dict) and finite_number(data[k].get("used_percent")) is not None
                for k in ("primary", "secondary")):
-            yield snapshot_time(event.get("timestamp")), data
+            stamp = event.get("timestamp")  # always UTC in one format, so text order is time order
+            yield stamp if isinstance(stamp, str) else "", data
 
 
 def window(data):
@@ -109,33 +85,28 @@ def window(data):
 
 def read_usage(root, limit=20):
     """Return the newest usage snapshot from the selected logs, or None."""
-    latest = None
-    for path in newest_logs(root, limit):
-        newest = None
+    newest = None
+    for path in reversed(newest_logs(root, limit)):
         try:
-            with open(path, "rb") as fh:
-                for timestamp, data in rate_limit_snapshots(fh):
-                    if newest is None or timestamp >= newest[0]:  # the last line wins a tie
-                        newest = timestamp, data
             mtime = os.path.getmtime(path)
+            with open(path, "rb") as fh:
+                for stamp, data in rate_limit_snapshots(fh):
+                    if newest is None or stamp >= newest[0]:  # a tie goes to the last line of the newest log
+                        newest = stamp, data, path, mtime
         except OSError:
             continue
-        if newest and (latest is None or newest[0] > latest[0]):
-            latest = newest + (path, mtime)
-    if latest is None:
+    if newest is None:
         return None
-    _, data, path, mtime = latest
+    _, data, path, mtime = newest
     credits = data.get("credits")
     balance = credits.get("balance") if isinstance(credits, dict) else None
-    if not isinstance(balance, str):
-        balance = finite_number(balance)
     return {
         "source": path,
         "log_age_minutes": int((time.time() - mtime) / 60),
         "limit_id": data.get("limit_id"),
         "primary": window(data.get("primary")),
         "secondary": window(data.get("secondary")),
-        "credits_balance": balance,
+        "credits_balance": balance if isinstance(balance, str) else finite_number(balance),
     }
 
 

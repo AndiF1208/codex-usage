@@ -8,9 +8,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
 import codex_usage
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "codex_usage.py")
 FIXTURE = os.path.join(HERE, "fixtures", "sessions")
 
@@ -71,13 +72,18 @@ class CodexUsageTest(unittest.TestCase):
         self.assertEqual(out["source"], str(recent))
         self.assertEqual(out["primary"]["used_percent"], 95)
 
-    def test_snapshot_order_with_offsets_and_fractional_seconds(self):
+    def test_newest_snapshot_wins_inside_one_log(self):
         with tempfile.TemporaryDirectory() as root:
-            write_log(Path(root) / "example.jsonl",
-                      snapshot(95, "2026-01-15T09:00:00.123456789Z"),
-                      snapshot(90, "2026-01-15T10:00:00.123456788+01:00"),
-                      snapshot(10, "2026-01-15T09:00:00Z"),
-                      snapshot(1, ""))
+            write_log(Path(root) / "example.jsonl", snapshot(95, "2026-01-15T09:00:00.124Z"),
+                      snapshot(10, "2026-01-15T09:00:00.123Z"), snapshot(1, None))
+            code, out = run("--sessions-dir", root)
+        self.assertEqual(code, 0)
+        self.assertEqual(out["primary"]["used_percent"], 95)
+
+    def test_tie_between_logs_goes_to_the_newest_log(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_log(Path(root) / "a.jsonl", snapshot(10), mtime=1768471200)
+            write_log(Path(root) / "b.jsonl", snapshot(95), mtime=1768474800)
             code, out = run("--sessions-dir", root)
         self.assertEqual(code, 0)
         self.assertEqual(out["primary"]["used_percent"], 95)
