@@ -104,6 +104,10 @@ They are the two rate limit windows of a ChatGPT plan used with Codex: `primary`
 
 No. It is the last snapshot saved in your session logs. `log_age_minutes` shows how long ago that log file was last written; if it is large, your real usage may have changed since.
 
+### Where can I see announced Codex limit resets?
+
+[LimitSlate](https://limitslate.com), a free website by the same author, lists them with the time and the source post.
+
 ### Does it work on macOS, Linux and Windows?
 
 Yes, anywhere Python 3.8 or newer runs. On Windows the default folder is `%USERPROFILE%\.codex\sessions`.

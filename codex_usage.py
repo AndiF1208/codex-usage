@@ -14,7 +14,7 @@ import os
 import sys
 import time
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 
 def default_sessions_dir():
